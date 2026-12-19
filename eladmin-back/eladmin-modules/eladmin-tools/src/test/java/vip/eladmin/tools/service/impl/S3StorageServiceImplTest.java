@@ -76,8 +76,9 @@ class S3StorageServiceImplTest {
     }
 
     @Test
-    void uploadPopulatesBucketTypeSizeAndHandlesExtensionlessAndLongMime() {
-        byte[] data = "docx-body".getBytes(StandardCharsets.UTF_8);
+    void uploadPopulatesBucketTypeSizeAndTruncatesLongMime() {
+        // DOCX 是 ZIP 容器，上传校验要求内容以 PK 开头
+        byte[] data = "PK\u0003\u0004docx-body".getBytes(StandardCharsets.UTF_8);
         MockMultipartFile docx = new MockMultipartFile(
                 "file",
                 "合同模板.DOCX",
@@ -98,15 +99,21 @@ class S3StorageServiceImplTest {
         assertTrue(saved.getObjectKey().endsWith(".docx"));
         assertTrue(saved.getMimeType().length() <= 128);
         assertEquals("default-bucket", vo.getBucket());
-        assertEquals("9B", vo.getSizeText());
+        assertEquals(data.length + "B", vo.getSizeText());
 
+        // 无扩展名文件不在允许的文件类型白名单内，应被拒绝
         MockMultipartFile noExt = new MockMultipartFile("file", "README", null, "abc".getBytes(StandardCharsets.UTF_8));
-        service.upload(noExt);
-        verify(s3StorageRepository, times(2)).save(captor.capture());
-        S3Storage noExtSaved = captor.getValue();
-        assertEquals("", noExtSaved.getSuffix());
-        assertEquals("其他", noExtSaved.getType());
-        assertFalse(noExtSaved.getObjectKey().endsWith("."));
+        assertThrows(BadRequestException.class, () -> service.upload(noExt));
+    }
+
+    @Test
+    void uploadRejectsFileWhoseContentDoesNotMatchExtension() {
+        MockMultipartFile fakePng = new MockMultipartFile(
+                "file", "fake.png", "image/png", "not-a-png".getBytes(StandardCharsets.UTF_8));
+
+        assertThrows(BadRequestException.class, () -> service.upload(fakePng));
+        verify(s3Client, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+        verify(s3StorageRepository, never()).save(any(S3Storage.class));
     }
 
     @Test

@@ -1,0 +1,111 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '发布版本号（例如 v3.2.0）'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: 构建并发布部署包
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: eladmin-web/package-lock.json
+
+      - name: 校验版本号
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "非法版本号: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          echo "发布版本: $RELEASE_TAG"
+
+      - name: 构建后端（瘦 jar + lib）
+        working-directory: eladmin-back
+        run: mvn -B -ntp -DskipTests clean package
+
+      - name: 构建前端
+        working-directory: eladmin-web
+        run: |
+          npm ci
+          npm run build:prod
+
+      - name: 校验产物
+        run: |
+          set -euo pipefail
+          JAR=eladmin-back/eladmin-server/target/eladmin-server.jar
+          LIB=eladmin-back/eladmin-server/target/lib
+          DIST=eladmin-web/dist
+          test -f "$JAR"
+          test -d "$LIB"
+          test -f "$DIST/index.html"
+          if unzip -l "$JAR" | grep -q 'BOOT-INF/lib/'; then
+            echo "后端 jar 是 fat jar，第三方依赖未外置" >&2
+            exit 1
+          fi
+          echo "第三方 jar 数量: $(find "$LIB" -maxdepth 1 -name '*.jar' | wc -l)"
+
+      - name: 组装部署包
+        run: |
+          set -euo pipefail
+          STAGE="$(mktemp -d)"
+          mkdir -p "$STAGE/ggadmin"
+          cp eladmin-back/eladmin-server/target/eladmin-server.jar "$STAGE/ggadmin/"
+          cp -R eladmin-back/eladmin-server/target/lib "$STAGE/ggadmin/lib"
+          cp -R eladmin-web/dist "$STAGE/ggadmin/dist"
+          cp eladmin-compose/docker-compose.yml \
+             eladmin-compose/nginx.conf \
+             eladmin-compose/eladmin.sql \
+             eladmin-compose/.env.example \
+             eladmin-compose/generate-secrets.sh \
+             "$STAGE/ggadmin/"
+          cp README.md "$STAGE/ggadmin/README.md"
+          find "$STAGE" -name '.DS_Store' -delete
+          tar -czf "ggadmin-${RELEASE_TAG}.tar.gz" -C "$STAGE" ggadmin
+          sha256sum "ggadmin-${RELEASE_TAG}.tar.gz" > "ggadmin-${RELEASE_TAG}.tar.gz.sha256.txt"
+          rm -rf "$STAGE"
+
+      - name: 上传工作流产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ggadmin-release-${{ env.RELEASE_TAG }}
+          path: |
+            ggadmin-*.tar.gz
+            ggadmin-*.sha256.txt
+          retention-days: 30
+
+      - name: 创建 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ggadmin ${{ env.RELEASE_TAG }}
+          generate_release_notes: true
+          files: |
+            ggadmin-*.tar.gz
+            ggadmin-*.sha256.txt

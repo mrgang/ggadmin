@@ -88,7 +88,8 @@ class LocalStorageServiceImplTest {
     @Test
     void createStoresRelativePathAndReturnsVo() {
         when(localStorageRepository.save(any(LocalStorage.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        byte[] content = "hello-docx".getBytes(StandardCharsets.UTF_8);
+        // DOCX 是 ZIP 容器，上传校验要求内容以 PK 开头
+        byte[] content = "PK\u0003\u0004hello-docx".getBytes(StandardCharsets.UTF_8);
         MockMultipartFile file = new MockMultipartFile(
                 "file",
                 "工作汇报.DOCX",
@@ -110,7 +111,8 @@ class LocalStorageServiceImplTest {
         assertTrue(Files.exists(tempDir.resolve(saved.getPath())));
         assertEquals("/file/" + saved.getPath(), vo.getUrl());
 
-        MockMultipartFile defaultNameFile = new MockMultipartFile("file", "原始报表.PDF", "application/pdf", content);
+        byte[] pdfContent = "%PDF-1.7 report".getBytes(StandardCharsets.UTF_8);
+        MockMultipartFile defaultNameFile = new MockMultipartFile("file", "原始报表.PDF", "application/pdf", pdfContent);
         LocalStorageVo defaultVo = service.create(null, defaultNameFile);
         verify(localStorageRepository, times(2)).save(captor.capture());
         assertEquals("原始报表.PDF", captor.getValue().getName());

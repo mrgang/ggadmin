@@ -15,6 +15,7 @@ import vip.eladmin.system.auth.service.UserDetailsServiceImpl;
 import vip.eladmin.system.controller.UserController;
 import vip.eladmin.system.service.AuthorizationService;
 import vip.eladmin.system.service.UserService;
+import vip.eladmin.system.service.VerifyService;
 import vip.eladmin.common.utils.FileUtil;
 import vip.eladmin.common.utils.RedisUtils;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +32,7 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.context.web.WebAppConfiguration;
@@ -235,6 +237,16 @@ class SecurityResponseHeadersTest {
         @Bean
         LoginSecurityService loginSecurityService() {
             return mock(LoginSecurityService.class);
+        }
+
+        @Bean
+        VerifyService verifyService() {
+            return mock(VerifyService.class);
+        }
+
+        @Bean
+        PasswordEncoder passwordEncoder() {
+            return mock(PasswordEncoder.class);
         }
     }
 

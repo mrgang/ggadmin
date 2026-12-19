@@ -13,8 +13,6 @@
     <properties>
         <!-- oshi监控需要指定jna版本, 问题详见 https://github.com/oshi/oshi/issues/1040 -->
         <jna.version>5.8.0</jna.version>
-        <!-- 本模块测试需真实中间件（Docker）：默认跳过，CI/本地用 -Deladmin.server.skipTests=false 启用 -->
-        <eladmin.server.skipTests>true</eladmin.server.skipTests>
         <testcontainers.version>1.21.4</testcontainers.version>
     </properties>
 
@@ -125,17 +123,6 @@
                         </configuration>
                     </execution>
                 </executions>
-            </plugin>
-            <!--
-                本模块的 SmokeBootApplicationTests 通过 testcontainers 真实启动应用（需 Docker）。
-                默认跳过（本地无中间件时构建不失败）；CI 中以 -Deladmin.server.skipTests=false 启用。
-            -->
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <configuration>
-                    <skipTests>${eladmin.server.skipTests}</skipTests>
-                </configuration>
             </plugin>
         </plugins>
     </build>

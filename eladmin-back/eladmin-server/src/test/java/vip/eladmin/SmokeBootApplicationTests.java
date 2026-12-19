@@ -15,6 +15,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.MountableFile;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,15 +26,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 完整启动 Spring Boot 上下文并请求匿名接口，验证运行时装配（open-in-view、
  * Redisson、TokenProvider/RsaProperties 启动校验等）没有回归。
  *
- * 默认被 eladmin-server pom 的 eladmin.server.skipTests=true 跳过；
- * CI 中通过 -Deladmin.server.skipTests=false 启用（见 .github/workflows/ci.yml）。
- * 本地运行：mvn -pl eladmin-server -am verify -Deladmin.server.skipTests=false（需 Docker）。
+ * 本地运行：mvn -pl eladmin-server -am verify（需 Docker；无 Docker 时自动跳过）。
  *
- * 文件中的 JWT/RSA 常量是仅用于本测试的一次性随机值，不用于任何真实环境。
+ * 文件中的 JWT/RSA 常量是仅用于本测试的固定测试值，不用于任何真实环境。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("prod")
-@Testcontainers
+@Testcontainers(disabledWithoutDocker = true)
 class SmokeBootApplicationTests {
 
     private static final String TEST_JWT_SECRET =
@@ -46,12 +46,29 @@ class SmokeBootApplicationTests {
             .withDatabaseName("ggadmin")
             .withUsername("root")
             .withPassword("smoke")
-            .withCopyToContainer(MountableFile.forHostPath(Paths.get("../../sql/eladmin.sql")),
+            .withCopyToContainer(MountableFile.forHostPath(sqlSeedFile()),
                     "/docker-entrypoint-initdb.d/01-eladmin.sql");
 
     @Container
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine")
             .withExposedPorts(6379);
+
+    /** surefire 的工作目录是模块目录，IDE 中可能是仓库根目录，兼容两种运行方式。 */
+    private static Path sqlSeedFile() {
+        Path[] candidates = {
+                Paths.get("..", "..", "eladmin-compose", "eladmin.sql"),
+                Paths.get("..", "eladmin-compose", "eladmin.sql"),
+                Paths.get("eladmin-compose", "eladmin.sql")
+        };
+        for (Path candidate : candidates) {
+            Path path = candidate.toAbsolutePath().normalize();
+            if (Files.isRegularFile(path)) {
+                return path;
+            }
+        }
+        throw new IllegalStateException("找不到初始化 SQL eladmin.sql（应位于仓库 eladmin-compose/ 目录），当前工作目录: "
+                + Paths.get("").toAbsolutePath().normalize());
+    }
 
     @DynamicPropertySource
     static void registerProperties(DynamicPropertyRegistry registry) {

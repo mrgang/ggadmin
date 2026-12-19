@@ -49,6 +49,11 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class UserServiceImplSecurityTest {
 
+    /** PNG 文件头魔数：头像上传会校验魔数与扩展名是否相符。 */
+    private static final byte[] PNG_MAGIC = {
+            (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+    };
+
     @Mock
     private UserRepository userRepository;
     @Mock
@@ -187,23 +192,32 @@ class UserServiceImplSecurityTest {
         user.setAvatarPath(outsideFile.toAbsolutePath().toString());
         when(userRepository.findByUsername("alice")).thenReturn(user);
 
-        MockMultipartFile upload1 = new MockMultipartFile("avatar", "a.png", "image/png", new byte[]{9, 8, 7});
+        MockMultipartFile upload1 = new MockMultipartFile("avatar", "a.png", "image/png", PNG_MAGIC);
         Map<String, String> res1 = userService.updateAvatar(upload1);
         assertNotNull(res1.get("avatar"));
         assertTrue(Files.exists(outsideFile), "头像目录之外的文件不得被删除");
 
         // 2. 头像目录内的子目录不得被递归删除
         user.setAvatarPath(nestedDir.toAbsolutePath().toString());
-        MockMultipartFile upload2 = new MockMultipartFile("avatar", "b.png", "image/png", new byte[]{6, 5, 4});
+        MockMultipartFile upload2 = new MockMultipartFile("avatar", "b.png", "image/png", PNG_MAGIC);
         userService.updateAvatar(upload2);
         assertTrue(Files.exists(nestedDir), "目录路径不得被删除");
         assertTrue(Files.exists(nestedFile), "目录内文件不得被递归删除");
 
         // 3. 头像目录内的受管旧头像普通文件应正常删除
         user.setAvatarPath(managedOldAvatar.toAbsolutePath().toString());
-        MockMultipartFile upload3 = new MockMultipartFile("avatar", "c.png", "image/png", new byte[]{3, 2, 1});
+        MockMultipartFile upload3 = new MockMultipartFile("avatar", "c.png", "image/png", PNG_MAGIC);
         userService.updateAvatar(upload3);
         assertFalse(Files.exists(managedOldAvatar), "受管旧头像文件应正常删除");
+    }
+
+    @Test
+    void updateAvatarRejectsFileWhoseContentDoesNotMatchExtension() {
+        when(configApi.getInt(eq(SysConfigKeys.FILE_AVATAR_MAX_SIZE), anyInt())).thenReturn(5);
+        MockMultipartFile fakePng = new MockMultipartFile("avatar", "fake.png", "image/png", new byte[]{9, 8, 7});
+
+        assertThrows(BadRequestException.class, () -> userService.updateAvatar(fakePng));
+        verifyNoInteractions(userRepository);
     }
 
     @Test

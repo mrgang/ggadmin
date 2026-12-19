@@ -38,8 +38,8 @@
         <druid.version>1.2.19</druid.version>
         <commons-pool2.version>2.11.1</commons-pool2.version>
         <mapstruct.version>1.4.2.Final</mapstruct.version>
-        <!-- 默认打包不执行测试，需要时用 -DskipTests=false 从命令行开启 -->
-        <skipTests>true</skipTests>
+        <!-- 默认执行测试；仅打包发布时用 -DskipTests 关闭（见 clean-package.sh） -->
+        <skipTests>false</skipTests>
     </properties>
 
     <dependencyManagement>

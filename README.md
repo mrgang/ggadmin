@@ -38,6 +38,18 @@ clean-package.sh         一键打包前后端并同步到 eladmin-compose/
 
 前端「服务监控 → SQL监控」（`/monitor/druid`）内嵌 Druid 控制台，本地默认开启，账号密码与本地 MySQL 一致（`DB_USER` / `DB_PWD`）。
 
+## 测试
+
+后端测试必须用 JDK 17（Lombok 1.18.30 不兼容更高版本 JDK），前端需 Node >= 20：
+
+```bash
+cd eladmin-back && mvn -B verify                 # 全模块单元测试；有 Docker 时额外跑 testcontainers 冒烟测试
+cd eladmin-web  && npm ci && npm run lint && npm test && npm run build:prod
+```
+
+- 后端默认开启测试；打包发布时用 `-DskipTests` 关闭（见 `clean-package.sh`）。`SmokeBootApplicationTests` 在无 Docker 环境下自动跳过，不会让本地构建失败。
+- 前端测试基于 Vitest + jsdom，用例位于 `src/utils/*.test.js`，`npm run test:watch` 可进入监听模式。
+
 ## 密钥管理
 
 所有密钥由 `eladmin-compose/generate-secrets.sh` 一键生成并写入 `eladmin-compose/.env`（权限 600、已 gitignore）：
@@ -74,6 +86,17 @@ cd eladmin-compose && docker compose up -d
 - 三个产物必须在 `docker compose up` 前就位，否则 bind mount 会创建同名目录导致后端启动失败
 - 更新 jar 后执行 `docker compose restart backend` 使 bind mount 的新产物生效；若改了 `.env` 中的变量（如 `ADMIN_SEED_BCRYPT`），需执行 `docker compose up -d --force-recreate backend` 才会重新注入
 - 首次登录使用 `.env` 中的 `ADMIN_INIT_PWD`，完成强制改密后建议删除该行
+
+## CI / CD 与发布
+
+- `.github/workflows/ci.yml`：push 与 PR 触发。后端 JDK 17 跑全模块测试（CI 有 Docker，会执行完整启动冒烟测试），前端 Node 20 跑 lint、Vitest 与生产构建；失败时上传测试报告。`main` 分支成功构建后还会上传 `backend-dist` / `frontend-dist` 两个可下载产物（保留 7 天）。
+- `.github/workflows/release.yml`：推送 `v*` 标签（或在 Actions 手动触发并填写版本号）时，跳过测试快速构建，校验后端为瘦 jar、前端产物完整，然后组装 `ggadmin-<版本>.tar.gz`（含 jar、`lib/`、`dist/`、compose/nginx/SQL/`.env.example`/密钥生成脚本及 README）并生成 SHA256 校验文件，作为 GitHub Release 附件发布，同时上传为工作流产物。发布包**不含 `.env`**，首次部署需先在服务器生成密钥。
+
+发布步骤：
+
+```bash
+git tag v3.2.0 && git push origin v3.2.0
+```
 
 ## 更多文档
 
