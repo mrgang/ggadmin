@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <parent>
+        <artifactId>eladmin</artifactId>
+        <groupId>vip.eladmin</groupId>
+        <version>3.2</version>
+    </parent>
+    <modelVersion>4.0.0</modelVersion>
+
+    <artifactId>eladmin-server</artifactId>
+    <name>启动服务模块</name>
+
+    <properties>
+        <!-- oshi监控需要指定jna版本, 问题详见 https://github.com/oshi/oshi/issues/1040 -->
+        <jna.version>5.8.0</jna.version>
+        <!-- 本模块测试需真实中间件（Docker）：默认跳过，CI/本地用 -Deladmin.server.skipTests=false 启用 -->
+        <eladmin.server.skipTests>true</eladmin.server.skipTests>
+        <testcontainers.version>1.21.4</testcontainers.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>vip.eladmin</groupId>
+            <artifactId>eladmin-system</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>vip.eladmin</groupId>
+            <artifactId>eladmin-gen</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>vip.eladmin</groupId>
+            <artifactId>eladmin-quartz</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>vip.eladmin</groupId>
+            <artifactId>eladmin-tools</artifactId>
+        </dependency>
+
+        <!-- 获取系统信息 -->
+        <dependency>
+            <groupId>com.github.oshi</groupId>
+            <artifactId>oshi-core</artifactId>
+            <version>6.6.5</version>
+        </dependency>
+
+        <!-- CI 冒烟测试：testcontainers 拉起 MySQL/Redis 完整启动应用上下文 -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${testcontainers.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>mysql</artifactId>
+            <version>${testcontainers.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <!--
+        瘦 jar 打包：本项目模块的类解包进主 jar，第三方运行时依赖复制到 lib/。
+        启动方式：java -cp "eladmin-server.jar:lib/*" vip.eladmin.EladminApplication 加 prod profile 参数。
+        这样依赖不变时只需替换业务 jar。
+    -->
+    <build>
+        <finalName>eladmin-server</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <manifest>
+                            <mainClass>vip.eladmin.EladminApplication</mainClass>
+                            <addClasspath>true</addClasspath>
+                            <classpathPrefix>lib/</classpathPrefix>
+                        </manifest>
+                    </archive>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <!-- 将本项目 5 个模块的类解包进主 jar -->
+                    <execution>
+                        <id>unpack-project-modules</id>
+                        <phase>prepare-package</phase>
+                        <goals><goal>unpack-dependencies</goal></goals>
+                        <configuration>
+                            <includeGroupIds>vip.eladmin</includeGroupIds>
+                            <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                            <overWriteReleases>true</overWriteReleases>
+                            <overWriteSnapshots>true</overWriteSnapshots>
+                        </configuration>
+                    </execution>
+                    <!-- 第三方运行时依赖复制到 lib/（spring-boot-starter-* 为无类 POM，自然排除） -->
+                    <execution>
+                        <id>copy-third-party-libs</id>
+                        <phase>package</phase>
+                        <goals><goal>copy-dependencies</goal></goals>
+                        <configuration>
+                            <excludeGroupIds>vip.eladmin</excludeGroupIds>
+                            <includeScope>runtime</includeScope>
+                            <outputDirectory>${project.build.directory}/lib</outputDirectory>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- 应用入口模块：覆盖根 pom 的 spring-boot skip=true，允许 spring-boot:run 直接启动 -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <skip>false</skip>
+                </configuration>
+                <executions>
+                    <!-- 只关掉 repackage，否则 package 阶段会把瘦 jar 再包成含 BOOT-INF/lib 的 fat jar -->
+                    <execution>
+                        <id>repackage</id>
+                        <goals><goal>repackage</goal></goals>
+                        <configuration>
+                            <skip>true</skip>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!--
+                本模块的 SmokeBootApplicationTests 通过 testcontainers 真实启动应用（需 Docker）。
+                默认跳过（本地无中间件时构建不失败）；CI 中以 -Deladmin.server.skipTests=false 启用。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <skipTests>${eladmin.server.skipTests}</skipTests>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

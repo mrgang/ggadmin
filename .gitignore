@@ -1,0 +1,26 @@
+# macOS
+.DS_Store
+
+# Maven build outputs in source tree
+eladmin-back/**/target/
+eladmin-back/target/
+
+# Frontend deps / intermediate build
+eladmin-web/node_modules/
+eladmin-web/dist/
+yarn.lock
+
+# Runtime secrets: real values live here, never committed (only .env.example / .local.env.example are tracked)
+eladmin-compose/.env
+devstart.local.env
+
+# Deploy artifacts rebuilt by clean-package.sh (never committed; regenerate on deploy)
+eladmin-compose/eladmin-server.jar
+eladmin-compose/lib/
+eladmin-compose/dist/
+
+# Logs
+**/*.log
+
+# Runtime PID file written by backend on startup
+eladmin-compose/application.pid

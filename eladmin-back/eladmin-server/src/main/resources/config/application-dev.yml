@@ -1,0 +1,128 @@
+#配置数据源
+spring:
+  datasource:
+    druid:
+      db-type: com.alibaba.druid.pool.DruidDataSource
+      driverClassName: com.p6spy.engine.spy.P6SpyDriver
+      # 本地开发库：ggadmin。allowPublicKeyRetrieval 仅 dev 开启（MySQL 8 默认 caching_sha2 认证所需），prod 不开启。
+      url: jdbc:p6spy:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:ggadmin}?serverTimezone=Asia/Shanghai&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
+      username: ${DB_USER:root}
+      password: ${DB_PWD:}
+      # 初始连接数，建议设置为与最小空闲连接数相同
+      initial-size: 20
+      # 最小空闲连接数，保持足够的空闲连接以应对请求
+      min-idle: 20
+      # 最大连接数，根据并发需求适当增加
+      max-active: 50
+      # 获取连接超时时间（毫秒），调整以满足响应时间要求
+      max-wait: 3000
+      # 启用KeepAlive机制，保持长连接
+      keep-alive: true
+      # 连接有效性检测间隔时间（毫秒），定期检查连接的健康状态
+      time-between-eviction-runs-millis: 60000
+      # 连接在池中最小生存时间（毫秒），确保连接在池中至少存在一段时间
+      min-evictable-idle-time-millis: 300000
+      # 连接在池中最大生存时间（毫秒），防止连接在池中停留过长
+      max-evictable-idle-time-millis: 900000
+      # 指明连接是否被空闲连接回收器(如果有)进行检验.如果检测失败,则连接将被从池中去除
+      test-while-idle: true
+      # 指明是否在从池中取出连接前进行检验,如果检验失败, 则从池中去除连接并尝试取出另一个
+      test-on-borrow: false
+      # 是否在归还到池中前进行检验
+      test-on-return: false
+      # 停用 com_ping 探活机制
+      use-ping-method: false
+      # 检测连接是否有效
+      validation-query: SELECT 1
+      # 配置监控统计
+      webStatFilter:
+        enabled: true
+      stat-view-servlet:
+        # 开发环境开启监控台：登录账号/密码与本地 MySQL 一致（root / DB_PWD，由 devstart.sh 注入）
+        enabled: true
+        url-pattern: /druid/*
+        reset-enable: false
+        login-username: ${DB_USER:root}
+        login-password: ${DB_PWD:}
+      filter:
+        stat:
+          enabled: true
+          # p6spy 的 jdbc:p6spy:mysql:// URL 前缀导致 Druid 无法自动推断 dbType，需显式指定，
+          # 否则 mergeSql 用通用解析器解析 MySQL 语法（b'1'、insert ignore）会报 merge sql error
+          db-type: mysql
+          # 记录慢SQL
+          log-slow-sql: true
+          slow-sql-millis: 2000
+          merge-sql: true
+        wall:
+          config:
+            multi-statement-allow: false
+
+# 登录相关配置
+login:
+  #  是否限制单用户登录
+  single-login: false
+  # Redis用户登录缓存配置
+  user-cache:
+    # 存活时间/秒
+    idle-time: 21600
+  #  验证码
+  code:
+    #  验证码类型配置 查看 LoginProperties 类
+    code-type: arithmetic
+    #  登录图形验证码有效时间/分钟
+    expiration: 2
+    #  验证码高度
+    width: 111
+    #  验证码宽度
+    height: 36
+    # 内容长度
+    length: 2
+    # 字体名称，为空则使用默认字体
+    font-name:
+    # 字体大小
+    font-size: 25
+
+#jwt
+jwt:
+  header: Authorization
+  # 令牌前缀
+  token-start-with: Bearer
+  # 必须通过 JWT_BASE64_SECRET 注入；Base64 解码后的密钥至少 64 字节
+  base64-secret: ${JWT_BASE64_SECRET:}
+  # 令牌绝对有效期（毫秒），默认4小时。令牌自带 iat/exp，到期必须重新登录，不做自动续期
+  token-validity-ms: 14400000
+  # 在线用户key
+  online-key: "online_token:"
+  # 验证码
+  code-key: "captcha_code:"
+
+#是否允许生成代码，生产环境设置为false
+generator:
+  enabled: true
+
+#是否开启 swagger-ui
+swagger:
+  enabled: true
+
+# 文件存储路径：统一使用相对当前工作目录的路径
+file:
+  path: ./file/
+  avatar: ./avatar/
+  # 单文件大小上限 /M
+  maxSize: 100
+  # 分块上传单片大小 /M
+  chunkSize: 1
+  avatarMaxSize: 5
+
+# S3 兼容对象存储（RustFS）：与生产保持一致的 env 契约，凭据由环境变量注入
+amz:
+  s3:
+    region: ${S3_REGION:us-east-1}
+    endPoint: ${S3_ENDPOINT:http://rustfs:9000}
+    domain: ${S3_DOMAIN:http://rustfs:9000}
+    accessKey: ${S3_ACCESS_KEY:}
+    secretKey: ${S3_SECRET_KEY:}
+    defaultBucket: ${S3_BUCKET:eladmin}
+    timeformat: yyyy-MM
+

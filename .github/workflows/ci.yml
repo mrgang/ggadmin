@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Build and test backend
+        working-directory: eladmin-back
+        run: mvn -B verify
+
+      # 冒烟启动：testcontainers 拉起 MySQL+Redis 完整启动应用上下文（SmokeBootApplicationTests）
+      - name: Smoke boot (testcontainers)
+        working-directory: eladmin-back
+        run: mvn -B -pl eladmin-server -am verify -Deladmin.server.skipTests=false
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: eladmin-web/package-lock.json
+      - name: Install dependencies
+        working-directory: eladmin-web
+        run: npm ci
+      - name: Build production bundle
+        working-directory: eladmin-web
+        run: npm run build:prod

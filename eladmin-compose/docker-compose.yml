@@ -1,0 +1,181 @@
+version: "3.8"
+
+# 所有密钥/口令均从同目录 .env 强制注入（${VAR:?err}），仓库中不含任何可用默认值；
+# 缺少 .env 或任一密钥时 docker compose 直接报错，绝不会回退到内置值。
+# 首次部署：cp .env.example .env 后填入真实值（见 DEPLOYMENT.md）；轮换：./generate-secrets.sh。
+# RSA 密钥对与前端内置公钥配对，轮换需同步重建前端 dist（见 DEPLOYMENT.md）。
+services:
+  mysql:
+    image: mysql:lts
+    container_name: ggadmin-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PWD:?DB_PWD is required - see .env.example}
+      MYSQL_DATABASE: ggadmin
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./eladmin.sql:/docker-entrypoint-initdb.d/01-eladmin.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p${DB_PWD:?DB_PWD is required - see .env.example} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    networks:
+      - ggadmin
+
+  redis:
+    image: redis:latest
+    container_name: ggadmin-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PWD:?REDIS_PWD is required - see .env.example}"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PWD:?REDIS_PWD is required - see .env.example} ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    networks:
+      - ggadmin
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    container_name: ggadmin-rustfs
+    restart: unless-stopped
+    command: ["/data"]
+    environment:
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: &rustfs_ak "${RUSTFS_ACCESS_KEY:?RUSTFS_ACCESS_KEY is required - see .env.example}"
+      RUSTFS_SECRET_KEY: &rustfs_sk "${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required - see .env.example}"
+      RUSTFS_OBS_LOGGER_LEVEL: error
+      RUSTFS_OBS_LOG_DIRECTORY: /logs
+    volumes:
+      - rustfs-data:/data
+      - rustfs-logs:/logs
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    networks:
+      - ggadmin
+
+  backend:
+    image: eclipse-temurin:17-jdk-alpine
+    container_name: ggadmin-backend
+    restart: unless-stopped
+    working_dir: /app
+    command: ["java", "-Xms256m", "-Xmx1g", "-cp", "/app/eladmin-server.jar:/app/lib/*", "vip.eladmin.EladminApplication", "--spring.profiles.active=prod"]
+    volumes:
+      - ./eladmin-server.jar:/app/eladmin-server.jar:ro
+      - ./lib:/app/lib:ro
+    environment:
+      TZ: Asia/Shanghai
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ggadmin
+      DB_USER: root
+      DB_PWD: ${DB_PWD:?DB_PWD is required - see .env.example}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DB: 1
+      REDIS_PWD: "${REDIS_PWD:?REDIS_PWD is required - see .env.example}"
+      JWT_BASE64_SECRET: "${JWT_BASE64_SECRET:?JWT_BASE64_SECRET is required - see .env.example}"
+      RSA_PRIVATE_KEY: "${RSA_PRIVATE_KEY:?RSA_PRIVATE_KEY is required - see .env.example}"
+      # Druid SQL 监控台：默认与 MySQL 同一套凭据（root / DB_PWD，在 prod yml 中取 DB_USER/DB_PWD），
+      # 经 nginx /druid/ 访问；如需独立凭据再注入 DRUID_STAT_VIEW_USERNAME/PASSWORD
+      DRUID_STAT_VIEW_ENABLED: "${DRUID_STAT_VIEW_ENABLED:-false}"
+      # 初始 admin 密码哈希（可选）：与 eladmin.sql 种子哈希同值时，admin 首次登录会被引导改密
+      ADMIN_SEED_BCRYPT: "${ADMIN_SEED_BCRYPT:-}"
+      S3_REGION: us-east-1
+      S3_ENDPOINT: http://rustfs:9000
+      S3_DOMAIN: http://rustfs:9000
+      S3_ACCESS_KEY: *rustfs_ak
+      S3_SECRET_KEY: *rustfs_sk
+      S3_BUCKET: "${S3_BUCKET:-eladmin}"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8000/auth/code || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+    networks:
+      - ggadmin
+
+  nginx:
+    image: nginx:latest
+    container_name: ggadmin-nginx
+    restart: unless-stopped
+    ports:
+      - "59981:80"
+    volumes:
+      - ./dist:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    networks:
+      - ggadmin
+
+volumes:
+  mysql-data:
+    name: ggadmin-mysql-data
+  redis-data:
+    name: ggadmin-redis-data
+  rustfs-data:
+    name: ggadmin-rustfs-data
+  rustfs-logs:
+    name: ggadmin-rustfs-logs
+
+networks:
+  ggadmin:
+    driver: bridge
