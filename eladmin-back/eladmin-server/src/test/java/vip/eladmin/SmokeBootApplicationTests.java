@@ -83,6 +83,9 @@ class SmokeBootApplicationTests {
         registry.add("jwt.base64-secret", () -> TEST_JWT_SECRET);
         // 与 application.yml 中 @Value("${rsa.private_key:}") 的键名保持一致
         registry.add("rsa.private_key", () -> TEST_RSA_PRIVATE_KEY);
+        // 生产配置默认不留 S3 凭据，但 AmzS3Config 启动即构建 S3Client，需注入一次性测试值
+        registry.add("amz.s3.accessKey", () -> "smoke-access-key");
+        registry.add("amz.s3.secretKey", () -> "smoke-secret-key");
         registry.add("file.path", () -> "target/smoke/file/");
         registry.add("file.avatar", () -> "target/smoke/avatar/");
     }
